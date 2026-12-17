@@ -5,9 +5,9 @@ const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const isLight = () => document.documentElement.dataset.theme === 'light';
 const DPR = Math.min(window.devicePixelRatio || 1, 1.75);
 
-function makeRenderer(canvas) {
+function makeRenderer(canvas, maxDpr = DPR) {
   const r = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true, powerPreference: 'high-performance' });
-  r.setPixelRatio(DPR);
+  r.setPixelRatio(Math.min(DPR, maxDpr));
   r.outputColorSpace = THREE.SRGBColorSpace;
   r.toneMapping = THREE.ACESFilmicToneMapping;
   r.toneMappingExposure = 1.05;
@@ -78,19 +78,67 @@ function lantern() {
   return g;
 }
 
-/* ---------- hero: floating 3D lanterns + gold dust ---------- */
+
+/* ---------- ancient Chinese coin (round with a square hole) ---------- */
+let COIN_TEX = null;
+function coinTex() {
+  if (COIN_TEX) return COIN_TEX;
+  const c = document.createElement('canvas'); c.width = c.height = 256;
+  const x = c.getContext('2d');
+  x.fillStyle = '#fff'; x.fillRect(0, 0, 256, 256);
+  x.fillStyle = '#7a5310'; x.textAlign = 'center'; x.textBaseline = 'middle';
+  x.font = '700 58px "Noto Serif SC", "Songti SC", serif';
+  [['通', 128, 50], ['宝', 128, 206], ['元', 206, 128], ['开', 50, 128]].forEach(([ch, px, py]) => x.fillText(ch, px, py));
+  COIN_TEX = new THREE.CanvasTexture(c); COIN_TEX.colorSpace = THREE.SRGBColorSpace;
+  COIN_TEX.repeat.set(.5, -.5); COIN_TEX.offset.set(.5, .5);
+  return COIN_TEX;
+}
+function coin() {
+  const sh = new THREE.Shape(); sh.absarc(0, 0, 1, 0, Math.PI * 2, false);
+  const hole = new THREE.Path(), h = .26; hole.moveTo(-h, -h); hole.lineTo(h, -h); hole.lineTo(h, h); hole.lineTo(-h, h); hole.lineTo(-h, -h); sh.holes.push(hole);
+  const geo = new THREE.ExtrudeGeometry(sh, { depth: .1, bevelEnabled: true, bevelThickness: .04, bevelSize: .04, bevelSegments: 3, curveSegments: 48 });
+  geo.center();
+  const face = new THREE.MeshStandardMaterial({ color: 0xe9b44c, map: coinTex(), metalness: .85, roughness: .3 });
+  const edge = new THREE.MeshStandardMaterial({ color: 0xd9a23a, metalness: .9, roughness: .25 });
+  const g = new THREE.Group(); g.add(new THREE.Mesh(geo, [face, edge]));
+  for (const z of [.1, -.1]) { const rim = new THREE.Mesh(new THREE.TorusGeometry(.95, .045, 8, 64), edge); rim.position.z = z; g.add(rim); }
+  return g;
+}
+
+/* ---------- auspicious cloud scroll (xiangyun) ---------- */
+function cloudScroll() {
+  const pts = [];
+  for (let i = 0; i <= 40; i++) { const t = i / 40, a = t * Math.PI * 2.6, r = .55 * (1 - t * .78); pts.push(new THREE.Vector3(-.9 + Math.cos(a + Math.PI) * r, Math.sin(a + Math.PI) * r * .9, 0)); }
+  const tail = [new THREE.Vector3(-.35, -.5, 0), new THREE.Vector3(.4, -.55, 0), new THREE.Vector3(1.4, -.35, 0), new THREE.Vector3(2.2, -.5, 0)];
+  const curve = new THREE.CatmullRomCurve3([...pts.reverse(), ...tail]);
+  const m = new THREE.MeshStandardMaterial({ color: 0xe6b24c, metalness: .7, roughness: .3 });
+  const g = new THREE.Group();
+  g.add(new THREE.Mesh(new THREE.TubeGeometry(curve, 160, .05, 10, false), m));
+  const c2 = curve.clone(); c2.points = c2.points.map(p => new THREE.Vector3(p.x * .7 + .6, p.y * .7 + .55, 0));
+  g.add(new THREE.Mesh(new THREE.TubeGeometry(c2, 140, .04, 10, false), new THREE.MeshStandardMaterial({ color: 0xec3a2e, metalness: .3, roughness: .5 })));
+  return g;
+}
+
+/* ---------- hero: floating 3D lanterns, coins, cloud scrolls + gold dust ---------- */
 function heroScene() {
   const canvas = document.getElementById('h3d'); if (!canvas) return;
   const host = canvas.parentElement;
-  let r; try { r = makeRenderer(canvas); } catch (e) { canvas.remove(); return; }
+  let r; try { r = makeRenderer(canvas, 1.5); } catch (e) { canvas.remove(); return; }
   const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(34, 1, .1, 100);
   cam.position.set(0, 0, 14);
+  scene.fog = new THREE.Fog(0x07080b, 16, 34);
   scene.add(new THREE.HemisphereLight(0xfff1dc, 0x2a1a1a, 1.1));
   const key = new THREE.DirectionalLight(0xffe0b0, 2.2); key.position.set(4, 6, 8); scene.add(key);
   const rim = new THREE.DirectionalLight(0xff5a2a, 1.4); rim.position.set(-6, -2, -4); scene.add(rim);
 
   const SPEC_D = [[.03, .8, .4, 0], [.475, .16, .44, -2], [.975, .64, .62, 0], [.8, .13, .26, -6], [.36, .95, .34, -3], [.035, .16, .3, -2]];
   const SPEC_M = [[.9, .035, .32, 0], [.8, .31, .34, -1], [.93, .4, .22, -3]];
+  /* [fx, fy, radius(px at 900 high), z] */
+  const COIN_D = [[.88, .9, 130, -5], [.42, .9, 46, -9], [.6, .93, 54, -5], [.015, .55, 50, -8], [.975, .3, 40, -10], [.5, .5, 60, -16]];
+  const COIN_M = [[.95, .7, 70, -5], [.06, .6, 40, -8], [.5, .98, 50, -6]];
+  const SCR_D = [[.12, .96, 90, -3], [.66, .975, 100, -4]];
+  const SCR_M = [[.25, .985, 70, -3]];
+  const deco = [];
   const L = [];
   let spec = null;
   const dust = (() => {
@@ -107,6 +155,19 @@ function heroScene() {
     r.setSize(W, H, false); cam.aspect = W / H; cam.updateProjectionMatrix();
     const s = W < 900 ? SPEC_M : SPEC_D;
     if (s !== spec) { spec = s; L.forEach(l => { scene.remove(l); scene.remove(l.userData.halo); }); L.length = 0; s.forEach((d, i) => { const l = lantern(); l.userData.d = d; l.userData.ph = i * 1.7; scene.add(l); scene.add(l.userData.halo); L.push(l); }); theme = null; }
+    const small = W < 900, want = small ? 'm' : 'd';
+    if (deco.mode !== want) {
+      deco.forEach(o => scene.remove(o)); deco.length = 0; deco.mode = want;
+      (small ? COIN_M : COIN_D).forEach((d, i) => { const o = coin(); o.userData = { d, ph: i * 2.1, spin: .25 + (i % 3) * .12 }; scene.add(o); deco.push(o); });
+      (small ? SCR_M : SCR_D).forEach((d, i) => { const o = cloudScroll(); o.userData = { d, ph: i * 1.3, scroll: 1 }; if (i % 2) o.scale.x = -1; scene.add(o); deco.push(o); });
+    }
+    deco.forEach(o => {
+      const [fx, fy, rp, z] = o.userData.d, dist = cam.position.z - z;
+      const h = 2 * Math.tan(THREE.MathUtils.degToRad(cam.fov / 2)) * dist, w = h * cam.aspect;
+      o.userData.base = new THREE.Vector3((fx - .5) * w, (.5 - fy) * h, z);
+      const k = rp * Math.min(1, Math.max(.7, W / 1400)) / (H / h);
+      o.scale.set(Math.sign(o.scale.x || 1) * k, k, k);
+    });
     L.forEach(l => {
       const [fx, fy, sc, z] = l.userData.d, dist = cam.position.z - z;
       vh = 2 * Math.tan(THREE.MathUtils.degToRad(cam.fov / 2)) * dist; vw = vh * cam.aspect;
@@ -126,10 +187,17 @@ function heroScene() {
     if (lt !== theme) {
       theme = lt;
       L.forEach(l => { const m = l.userData.halo.material; m.blending = lt ? THREE.NormalBlending : THREE.AdditiveBlending; m.opacity = lt ? .22 : .6; m.needsUpdate = true; });
+      scene.fog.color.set(lt ? 0xffffff : 0x07080b); scene.fog.near = lt ? 24 : 18; scene.fog.far = lt ? 70 : 42;
       dust.material.blending = lt ? THREE.NormalBlending : THREE.AdditiveBlending; dust.material.color.set(lt ? 0xd99a2b : 0xffc766); dust.material.needsUpdate = true;
     }
     cx += (mx - cx) * .04; cy += (my - cy) * .04;
     cam.position.x = cx * 1.4; cam.position.y = -cy * .9; cam.lookAt(0, 0, -2);
+    deco.forEach(o => {
+      const u = o.userData, b = u.base; if (!b) return;
+      o.position.set(b.x + Math.sin(t * .25 + u.ph) * .2, b.y + Math.sin(t * .5 + u.ph) * .25, b.z);
+      if (u.scroll) o.rotation.set(Math.sin(t * .4 + u.ph) * .25, Math.sin(t * .3 + u.ph) * .5, Math.sin(t * .35 + u.ph) * .06);
+      else o.rotation.set(.35 + Math.sin(t * .3 + u.ph) * .25, t * u.spin + u.ph, Math.sin(t * .2 + u.ph) * .2);
+    });
     L.forEach(l => {
       const b = l.userData.base, ph = l.userData.ph; if (!b) return;
       l.position.set(b.x + Math.sin(t * .35 + ph) * .12, b.y + Math.sin(t * .7 + ph) * .18, b.z);
